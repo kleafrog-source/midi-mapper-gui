@@ -1,0 +1,338 @@
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel,
+    QComboBox, QLineEdit, QPushButton, QSpinBox, QCheckBox,
+    QGroupBox, QTabWidget, QWidget, QMessageBox, QKeySequenceEdit, 
+    QStackedWidget, QTextEdit
+)
+from PySide6.QtCore import Qt, Signal, QSize
+from PySide6.QtGui import QKeySequence, QKeyEvent
+
+class KeySequenceEdit(QKeySequenceEdit):
+    """Custom key sequence editor that handles key combinations"""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setClearButtonEnabled(True)
+        self.setMaximumSequenceLength(1)  # Only allow single key combinations
+        
+    def keyPressEvent(self, event: QKeyEvent):
+        # Ignore single modifier keys
+        if event.key() in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta):
+            return
+            
+        # Get the current modifiers and key
+        modifiers = event.modifiers()
+        key = event.key()
+        
+        # Special handling for Tab key
+        if key == Qt.Key_Backtab:
+            key = Qt.Key_Tab
+        
+        # Create a key sequence using the proper constructor
+        if key not in (Qt.Key_Control, Qt.Key_Alt, Qt.Key_Shift, Qt.Key_Meta):
+            # Create a key combination string
+            key_str = ""
+            
+            # Add modifiers
+            if modifiers & Qt.ControlModifier:
+                key_str += "Ctrl+"
+            if modifiers & Qt.AltModifier:
+                key_str += "Alt+"
+            if modifiers & Qt.ShiftModifier:
+                key_str += "Shift+"
+            if modifiers & Qt.MetaModifier:
+                key_str += "Meta+"
+            
+            # Add the key name
+            key_name = QKeySequence(key).toString()
+            key_str += key_name
+            
+            # Create the key sequence from string
+            key_sequence = QKeySequence(key_str)
+            self.setKeySequence(key_sequence)
+
+class BindingEditor(QDialog):
+    """Dialog for creating/editing MIDI bindings"""
+    
+    binding_saved = Signal(dict)  # Emitted when binding is saved
+    
+    def __init__(self, parent=None, binding_data=None):
+        super().__init__(parent)
+        self.binding_data = binding_data or {}
+        self.setWindowTitle("Edit Binding" if binding_data else "Add Binding")
+        self.setMinimumSize(500, 400)
+        
+        self.setup_ui()
+        self.setup_connections()
+        
+        # Load binding data if provided
+        if binding_data:
+            self.load_binding_data(binding_data)
+    
+    def setup_ui(self):
+        """Set up the user interface"""
+        layout = QVBoxLayout(self)
+        
+        # Basic info group
+        info_group = QGroupBox("Binding Information")
+        info_layout = QFormLayout()
+        
+        # Name field
+        self.name_edit = QLineEdit()
+        info_layout.addRow("Name:", self.name_edit)
+        
+        # Enabled checkbox
+        self.enabled_check = QCheckBox("Enabled")
+        self.enabled_check.setChecked(True)
+        info_layout.addRow(self.enabled_check)
+        
+        # MIDI Event group
+        midi_group = QGroupBox("MIDI Event")
+        midi_layout = QFormLayout()
+        
+        # MIDI type (Note, CC, etc.)
+        self.midi_type_combo = QComboBox()
+        self.midi_type_combo.addItems(["Note On/Off", "Control Change", "Program Change", "Aftertouch"])
+        midi_layout.addRow("Event Type:", self.midi_type_combo)
+        
+        # Channel
+        self.channel_spin = QSpinBox()
+        self.channel_spin.setRange(1, 16)
+        midi_layout.addRow("Channel:", self.channel_spin)
+        
+        # Note/Control number
+        self.note_control_spin = QSpinBox()
+        self.note_control_spin.setRange(0, 127)
+        midi_layout.addRow("Note/Control:", self.note_control_spin)
+        
+        # Value (for CC)
+        self.value_spin = QSpinBox()
+        self.value_spin.setRange(0, 127)
+        midi_layout.addRow("Value:", self.value_spin)
+        
+        midi_group.setLayout(midi_layout)
+        
+        # Action group
+        action_group = QGroupBox("Action")
+        action_layout = QVBoxLayout()
+        
+        # Action type
+        self.action_type_combo = QComboBox()
+        self.action_type_combo.addItem("Keyboard Shortcut", "key_combination")
+        self.action_type_combo.addItem("Text", "text")
+        self.action_type_combo.addItem("Command", "command")
+        self.action_type_combo.addItem("Media Control", "media")
+        self.action_type_combo.addItem("Mouse Action", "mouse")
+        self.action_type_combo.addItem("Script", "script")
+        
+        action_layout.addWidget(QLabel("Action Type:"))
+        action_layout.addWidget(self.action_type_combo)
+        
+        # Stacked widget for different action types
+        self.action_stack = QStackedWidget()
+        
+        # Key combination
+        key_widget = QWidget()
+        key_layout = QVBoxLayout()
+        self.key_sequence_edit = KeySequenceEdit()
+        key_layout.addWidget(QLabel("Press a key combination:"))
+        key_layout.addWidget(self.key_sequence_edit)
+        key_widget.setLayout(key_layout)
+        self.action_stack.addWidget(key_widget)
+        
+        # Text
+        text_widget = QWidget()
+        text_layout = QVBoxLayout()
+        self.text_edit = QLineEdit()
+        text_layout.addWidget(QLabel("Text to type:"))
+        text_layout.addWidget(self.text_edit)
+        text_widget.setLayout(text_layout)
+        self.action_stack.addWidget(text_widget)
+        
+        # Command
+        cmd_widget = QWidget()
+        cmd_layout = QVBoxLayout()
+        self.command_edit = QLineEdit()
+        cmd_layout.addWidget(QLabel("Command to execute:"))
+        cmd_layout.addWidget(self.command_edit)
+        cmd_widget.setLayout(cmd_layout)
+        self.action_stack.addWidget(cmd_widget)
+        
+        # Media controls
+        media_widget = QWidget()
+        media_layout = QVBoxLayout()
+        self.media_action_combo = QComboBox()
+        self.media_action_combo.addItem("Play/Pause", "play_pause")
+        self.media_action_combo.addItem("Next Track", "next_track")
+        self.media_action_combo.addItem("Previous Track", "prev_track")
+        self.media_action_combo.addItem("Volume Up", "volume_up")
+        self.media_action_combo.addItem("Volume Down", "volume_down")
+        self.media_action_combo.addItem("Mute", "mute")
+        media_layout.addWidget(QLabel("Media Action:"))
+        media_layout.addWidget(self.media_action_combo)
+        media_widget.setLayout(media_layout)
+        self.action_stack.addWidget(media_widget)
+        
+        # Mouse actions
+        mouse_widget = QWidget()
+        mouse_layout = QVBoxLayout()
+        self.mouse_action_combo = QComboBox()
+        self.mouse_action_combo.addItem("Left Click", "left_click")
+        self.mouse_action_combo.addItem("Right Click", "right_click")
+        self.mouse_action_combo.addItem("Middle Click", "middle_click")
+        self.mouse_action_combo.addItem("Scroll Up", "scroll_up")
+        self.mouse_action_combo.addItem("Scroll Down", "scroll_down")
+        mouse_layout.addWidget(QLabel("Mouse Action:"))
+        mouse_layout.addWidget(self.mouse_action_combo)
+        mouse_widget.setLayout(mouse_layout)
+        self.action_stack.addWidget(mouse_widget)
+        
+        # Script
+        script_widget = QWidget()
+        script_layout = QVBoxLayout()
+        self.script_edit = QTextEdit()
+        self.script_edit.setPlaceholderText("Enter Python code here...")
+        script_layout.addWidget(QLabel("Python Script:"))
+        script_layout.addWidget(self.script_edit)
+        script_widget.setLayout(script_layout)
+        self.action_stack.addWidget(script_widget)
+        
+        action_layout.addWidget(self.action_stack)
+        action_group.setLayout(action_layout)
+        
+        # Buttons
+        button_box = QHBoxLayout()
+        self.save_button = QPushButton("Save")
+        self.cancel_button = QPushButton("Cancel")
+        button_box.addWidget(self.save_button)
+        button_box.addWidget(self.cancel_button)
+        
+        # Add all to main layout
+        layout.addWidget(info_group)
+        layout.addWidget(midi_group)
+        layout.addWidget(action_group)
+        layout.addLayout(button_box)
+    
+    def setup_connections(self):
+        """Set up signal/slot connections"""
+        self.save_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
+        self.action_type_combo.currentIndexChanged.connect(self.on_action_type_changed)
+    
+    def on_action_type_changed(self, index):
+        """Handle action type change"""
+        self.action_stack.setCurrentIndex(index)
+    
+    def load_binding_data(self, data):
+        """Load binding data into the form"""
+        # Basic info
+        self.name_edit.setText(data.get('name', ''))
+        self.enabled_check.setChecked(data.get('enabled', True))
+        
+        # MIDI event
+        midi_event = data.get('midi_event', {})
+        self.midi_type_combo.setCurrentText(midi_event.get('type', 'note_on').replace('_', ' ').title())
+        self.channel_spin.setValue(midi_event.get('channel', 1))
+        self.note_control_spin.setValue(midi_event.get('data1', 0))
+        self.value_spin.setValue(midi_event.get('data2', 0))
+        
+        # Action data
+        action_type = data.get('action_type', 'key_combination')
+        index = self.action_type_combo.findData(action_type)
+        if index >= 0:
+            self.action_type_combo.setCurrentIndex(index)
+        
+        # Load action data
+        if action_type == 'key_combination':
+            key_sequence = QKeySequence(data.get('key_sequence', ''))
+            self.key_sequence_edit.setKeySequence(key_sequence)
+        elif action_type == 'text':
+            self.text_edit.setText(data.get('text', ''))
+        elif action_type == 'command':
+            self.command_edit.setText(data.get('command', ''))
+        elif action_type == 'media':
+            media_action = data.get('action', 'play_pause')
+            index = self.media_action_combo.findData(media_action)
+            if index >= 0:
+                self.media_action_combo.setCurrentIndex(index)
+        elif action_type == 'mouse':
+            mouse_action = data.get('action', 'left_click')
+            index = self.mouse_action_combo.findData(mouse_action)
+            if index >= 0:
+                self.mouse_action_combo.setCurrentIndex(index)
+        elif action_type == 'script':
+            self.script_edit.setPlainText(data.get('code', ''))
+    
+    def get_binding_data(self) -> dict:
+        """Get the binding data from the form"""
+        try:
+            data = {
+                'name': self.name_edit.text().strip() or 'Unnamed Binding',
+                'midi_type': self.midi_type_combo.currentText().lower(),
+                'channel': self.channel_spin.value(),
+                'action_type': self.action_type_combo.currentData(),
+                'enabled': self.enabled_check.isChecked(),
+                'midi_event': {
+                    'type': self.get_midi_event_type(),
+                    'channel': self.channel_spin.value(),
+                    'data1': self.note_control_spin.value(),
+                    'data2': self.value_spin.value()
+                }
+            }
+            
+            # Add action-specific data
+            action_type = data['action_type']
+            if action_type == 'key_combination' and hasattr(self, 'key_sequence_edit'):
+                key_sequence = self.key_sequence_edit.keySequence()
+                if not key_sequence.isEmpty():
+                    data['key_sequence'] = key_sequence.toString()
+                else:
+                    QMessageBox.warning(self, 'Warning', 'Please set a key combination')
+                    return None
+            elif action_type == 'text':
+                data['text'] = self.text_edit.text()
+            elif action_type == 'command':
+                data['command'] = self.command_edit.text()
+            elif action_type == 'media':
+                data['action'] = self.media_action_combo.currentData()
+            elif action_type == 'mouse':
+                data['action'] = self.mouse_action_combo.currentData()
+            elif action_type == 'script':
+                data['code'] = self.script_edit.toPlainText()
+            
+            print(f"Binding data prepared: {data}")
+            return data
+            
+        except Exception as e:
+            print(f"Error getting binding data: {e}")
+            QMessageBox.critical(self, 'Error', f'Failed to get binding data: {str(e)}')
+            return None
+    
+    def get_midi_event_type(self):
+        """Get the MIDI event type from the UI"""
+        if not hasattr(self, 'midi_type_combo'):
+            return 'note_on'  # Default to note_on if midi_type_combo doesn't exist
+            
+        event_type = self.midi_type_combo.currentText().lower()
+        if 'note' in event_type:
+            return 'note_on'  # Will be toggled based on value
+        elif 'control' in event_type:
+            return 'control_change'
+        elif 'program' in event_type:
+            return 'program_change'
+        elif 'aftertouch' in event_type:
+            return 'aftertouch'
+        return 'note_on'  # Default fallback
+
+if __name__ == "__main__":
+    import sys
+    from PySide6.QtWidgets import QApplication
+    
+    app = QApplication(sys.argv)
+    
+    # Test the binding editor
+    editor = BindingEditor()
+    if editor.exec() == QDialog.Accepted:
+        print("Binding data:", editor.get_binding_data())
+    
+    sys.exit(app.exec())

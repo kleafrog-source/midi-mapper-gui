@@ -1,0 +1,49 @@
+{
+  "name": "Default",
+  "bindings": {
+    "binding_1": {
+      "id": "",
+      "name": "test1",
+      "enabled": true,
+      "midi_event": {
+        "type": "note_on",
+        "channel": 0,
+        "data1": 0,
+        "data2": 127
+      },
+      "action_type": "key_combination",
+      "action_data": {}
+    },
+    "binding_2": {
+      "id": "",
+      "name": "texttest",
+      "enabled": true,
+      "midi_event": {
+        "type": "note_on",
+        "channel": 0,
+        "data1": 47,
+        "data2": 127
+      },
+      "action_type": "text",
+      "action_data": {}
+    },
+    "binding_3": {
+      "id": "",
+      "name": "mute-unmute",
+      "enabled": true,
+      "midi_event": {
+        "type": "note_on",
+        "channel": 0,
+        "data1": 55,
+        "data2": 127
+      },
+      "action_type": "volume",
+      "action_data": {}
+    }
+  },
+  "metadata": {
+    "version": "1.0",
+    "created_at": "",
+    "updated_at": ""
+  }
+}
