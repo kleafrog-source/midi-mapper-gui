@@ -224,15 +224,11 @@ class ProfileManager(QObject):
             # Update the profiles dictionary
             self.profiles[name] = profile_path
             
-            print(f"Successfully saved profile to {profile_path}")
             self.profile_saved.emit(name)
             return True
             
         except Exception as e:
             error_msg = f"Failed to save profile: {str(e)}"
-            print(error_msg)
-            import traceback
-            traceback.print_exc()
             self.error_occurred.emit(error_msg)
             return False
     

@@ -217,10 +217,6 @@ class MidiHandler(QObject):
                 data1 = message[1] if len(message) > 1 else 0
                 data2 = message[2] if len(message) > 2 else 0
                 
-                # Skip note on with velocity 0 (some devices send these as note off)
-                if data2 == 0:
-                    return
-                    
                 midi_msg = MidiMessage(
                     message_type='note_on',
                     channel=channel,

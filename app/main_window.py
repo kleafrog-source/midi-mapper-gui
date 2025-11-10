@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QIcon, QKeySequence, QGuiApplication
 
 from .binding_editor import BindingEditor
 from .profile_manager import Profile, Binding
+from .dj_controller_widget import DJControllerWidget
 import json
 import os
 import time
@@ -76,11 +77,8 @@ class MainWindow(QMainWindow):
         # Create splitter for resizable panels
         self.splitter = QSplitter(Qt.Horizontal)
         
-        # Left panel - Device visualization (placeholder for now)
-        self.left_panel = QWidget()
-        left_layout = QVBoxLayout(self.left_panel)
-        left_layout.addWidget(QLabel("Device Visualization"))
-        left_layout.addStretch()
+        # Left panel - Device visualization
+        self.left_panel = DJControllerWidget()
         self.splitter.addWidget(self.left_panel)
         
         # Center panel - Bindings table and MIDI monitor
@@ -219,10 +217,6 @@ class MainWindow(QMainWindow):
         self.bindings_table.itemDoubleClicked.connect(lambda item: self.edit_binding(item.row()))
         self.bindings_table.itemChanged.connect(self.on_binding_item_changed)
         
-        # Disabled auto-cleanup timer as it was causing issues with MIDI messages
-        # self.monitor_cleanup_timer = QTimer(self)
-        # self.monitor_cleanup_timer.timeout.connect(self.cleanup_midi_monitor)
-        # self.monitor_cleanup_timer.start(30000)  # Clean up every 30 seconds
     
     def new_profile(self):
         """Create a new profile"""
@@ -375,16 +369,11 @@ class MainWindow(QMainWindow):
             # Add each binding to the table
             for binding_id, binding in profile.bindings.items():
                 if isinstance(binding, dict):
-                    # Ensure channel is set to 0 for all bindings
-                    if 'midi_event' in binding and 'channel' in binding['midi_event']:
-                        binding['midi_event']['channel'] = 0
                     # Convert dict to Binding object if needed
                     binding_obj = Binding.from_dict(binding)
                     self.add_binding_to_table(binding_id, binding_obj.to_dict())
                 else:
                     binding_dict = binding.to_dict() if hasattr(binding, 'to_dict') else {}
-                    if 'midi_event' in binding_dict and 'channel' in binding_dict['midi_event']:
-                        binding_dict['midi_event']['channel'] = 0
                     self.add_binding_to_table(binding_id, binding_dict)
                 
         except Exception as e:
@@ -467,12 +456,6 @@ class MainWindow(QMainWindow):
         """Toggle the MIDI monitor visibility"""
         self.midi_monitor.setVisible(checked)
         self.toggle_monitor_action.setText("Hide Monitor" if checked else "Show Monitor")
-    
-    def cleanup_midi_monitor(self):
-        """Clean up old entries from the MIDI monitor"""
-        max_rows = 1000  # Keep last 1000 entries
-        if self.midi_monitor.rowCount() > max_rows:
-            self.midi_monitor.setRowCount(0)  # Clear all entries for simplicity
             
     def on_binding_item_changed(self, item):
         """Handle changes to binding items in the table"""
@@ -497,24 +480,6 @@ class MainWindow(QMainWindow):
         if col == 4:  # Enabled checkbox
             self.bindings[binding_id]['enabled'] = (item.checkState() == Qt.Checked)
     
-    def add_binding(self):
-        """Open dialog to add a new binding"""
-        from .binding_editor import BindingEditor
-        
-        dialog = BindingEditor(self)
-        if dialog.exec() == QDialog.accepted:
-            binding_data = dialog.get_binding_data()
-            if binding_data:
-                # Generate a unique ID for the binding
-                import uuid
-                binding_id = str(uuid.uuid4())
-                
-                # Add to current profile
-                if hasattr(self, 'current_profile') and self.current_profile:
-                    self.profile_manager.profiles[self.current_profile].bindings[binding_id] = binding_data
-                    # Add to table
-                    self.add_binding_to_table(binding_id, binding_data)
-                    self.statusBar().showMessage("Binding added", 3000)
     
     def edit_binding(self, row=None):
         """Open dialog to edit an existing binding"""
@@ -551,95 +516,7 @@ class MainWindow(QMainWindow):
             
             self.statusBar().showMessage("Binding updated", 3000)
     
-    def remove_binding(self):
-        """Remove the selected binding"""
-        selected = self.bindings_table.selectedItems()
-        if not selected:
-            QMessageBox.information(self, "No Selection", "Please select a binding to remove")
-            return
-            
-        row = selected[0].row()
-        binding_id_item = self.bindings_table.item(row, 0)
-        if not binding_id_item:
-            return
-            
-        binding_id = binding_id_item.data(Qt.UserRole)
-        if not binding_id:
-            return
-            
-        # Confirm deletion
-        reply = QMessageBox.question(
-            self, 
-            "Confirm Delete",
-            "Are you sure you want to remove this binding?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No
-        )
-        
-        if reply == QMessageBox.Yes:
-            # Remove from profile
-            if hasattr(self, 'current_profile') and self.current_profile:
-                if binding_id in self.profile_manager.profiles[self.current_profile].bindings:
-                    del self.profile_manager.profiles[self.current_profile].bindings[binding_id]
-            
-            # Remove from table
-            self.bindings_table.removeRow(row)
-            
-            # Remove from bindings dict
-            if binding_id in self.bindings:
-                del self.bindings[binding_id]
-                
-            self.statusBar().showMessage("Binding removed", 3000)
     
-    def save_bindings(self):
-        """Save the current bindings to the profile"""
-        if not hasattr(self, 'profile_manager') or not self.profile_manager or not hasattr(self.profile_manager, 'current_profile'):
-            print("No profile manager or current profile found")
-            return False
-            
-        try:
-            # Get the current profile name
-            if not hasattr(self, 'profile_combo') or not self.profile_combo:
-                print("Profile combo not found")
-                return False
-                
-            profile_name = self.profile_combo.currentText()
-            if not profile_name:
-                print("No profile name specified")
-                return False
-            
-            # Make sure we have a valid bindings dictionary
-            if not hasattr(self.profile_manager.current_profile, 'bindings'):
-                print("No bindings dictionary found in profile")
-                return False
-                
-            print(f"Saving profile '{profile_name}' with {len(self.profile_manager.current_profile.bindings)} bindings")
-            # Add current bindings from the table
-            for row in range(self.bindings_table.rowCount()):
-                binding_id_item = self.bindings_table.item(row, 0)
-                if not binding_id_item:
-                    continue
-                    
-                binding_id = binding_id_item.data(Qt.UserRole)
-                if binding_id and binding_id in self.bindings:
-                    # Get the binding data
-                    binding_data = self.bindings[binding_id]
-                    
-                    # If it's a Binding object, convert to dict
-                    if hasattr(binding_data, 'to_dict'):
-                        binding_data = binding_data.to_dict()
-                    
-                    # Add the binding to the profile
-                    self.profile_manager.current_profile.bindings[binding_id] = binding_data
-            
-            # Save the profile
-            return self.profile_manager.save_profile(profile_name)
-            
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to save bindings: {str(e)}")
-            import traceback
-            traceback.print_exc()
-            return False
     
     def show_error(self, error_message):
         """Display an error message to the user"""
@@ -709,62 +586,35 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'splitter') and self.splitter:
             settings.setValue("splitterState", self.splitter.saveState())
     
-    def closeEvent(self, event):
-        """Handle window close event"""
-        # Save window state
-        self.save_window_state()
-        
-        # Save current profile
-        if hasattr(self, 'current_profile') and self.current_profile:
-            self.save_current_profile()
-        
-        # Clean up
-        if hasattr(self, 'tray_icon'):
-            self.tray_icon.hide()
-            
-        event.accept()
-    
-    def midi_device_changed(self, index):
-        """Handle MIDI device selection change"""
-        if self.midi_combo.currentData() is not None:
-            device_id = self.midi_combo.currentData()
-            self.midi_handler.connect_device(device_id)
-        
-        # Remove from bindings dict
-        if binding_id in self.bindings:
-            del self.bindings[binding_id]
-            
-        self.statusBar().showMessage("Binding removed", 3000)
 
     def save_bindings(self):
         """Save the current bindings to the profile"""
         if not hasattr(self, 'profile_manager') or not self.profile_manager or not hasattr(self.profile_manager, 'current_profile'):
-            print("No profile manager or current profile found")
+            QMessageBox.critical(self, "Error", "No profile manager or current profile found")
             return False
                 
         try:
             # Get the current profile name
             if not hasattr(self, 'profile_combo') or not self.profile_combo:
-                print("Profile combo not found")
+                QMessageBox.critical(self, "Error", "Profile combo not found")
                 return False
                     
             profile_name = self.profile_combo.currentText()
             if not profile_name:
-                print("No profile name specified")
+                QMessageBox.critical(self, "Error", "No profile name specified")
                 return False
                 
             # Save the profile
             if not self.profile_manager.save_profile(profile_name):
-                print("Failed to save profile")
+                QMessageBox.critical(self, "Error", "Failed to save profile")
                 return False
                 
-            print(f"Successfully saved profile: {profile_name}")
             self.statusBar().showMessage(f"Profile '{profile_name}' saved", 3000)
             return True
             
         except Exception as e:
             error_msg = f"Error saving bindings: {e}"
-            print(error_msg)
+            QMessageBox.critical(self, "Error", error_msg)
             self.statusBar().showMessage(error_msg, 5000)
             return False
         if not getattr(self, 'monitor_paused', False):
@@ -936,14 +786,11 @@ class MainWindow(QMainWindow):
         if not self.last_midi_message:
             return
             
-        # Always use channel 0 for new bindings to match incoming messages
-        channel = 0
-            
         # Create a new binding with the last MIDI message
         binding = {
             'midi_event': {
                 'type': self.last_midi_message.get('type'),
-                'channel': channel,  # Force channel to 0 to match incoming messages
+                'channel': self.last_midi_message.get('channel'),
                 'data1': self.last_midi_message.get('data1'),
                 'data2': self.last_midi_message.get('data2', 127)  # Default to max velocity
             },
@@ -970,6 +817,10 @@ class MainWindow(QMainWindow):
             if not message:
                 return
                 
+            # Update DJ controller visualization
+            if hasattr(self, 'left_panel') and isinstance(self.left_panel, DJControllerWidget):
+                self.left_panel.update_from_midi(message)
+
             # Skip if data1 is None or message type is not recognized
             if 'data1' not in message or 'type' not in message:
                 print(f"Skipping invalid MIDI message: {message}")
@@ -1143,41 +994,25 @@ class MainWindow(QMainWindow):
             return 'Python Script'
         return 'Unknown Action'
     
-    def remove_binding(self):
-        """Remove the selected binding"""
-        selected = self.bindings_table.currentRow()
-        if selected >= 0:
-            # Get the binding ID from the first column's data
-            item = self.bindings_table.item(selected, 0)
-            if item:
-                binding_id = item.data(Qt.UserRole)
-                if binding_id in self.bindings:
-                    del self.bindings[binding_id]
-            
-            self.bindings_table.removeRow(selected)
-            
-            # Save the current profile to update the bindings
-            self.save_current_profile()
     
     def closeEvent(self, event):
         """Handle application close"""
         # Save window state and geometry
         self.save_window_state()
-        
+
         # Save current profile if it exists
         if hasattr(self, 'current_profile') and self.current_profile:
             self.save_current_profile()
-        
+
         # Clean up MIDI
         self.midi_handler.close()
-        
+
         # Hide to tray if minimized to tray is enabled
         if hasattr(self, 'tray_icon') and self.tray_icon.isVisible():
             if hasattr(self, 'minimize_to_tray') and self.minimize_to_tray:
                 self.hide()
                 event.ignore()
                 return
-        
+
         # Otherwise, quit the application
         QApplication.quit()
-        event.accept()
